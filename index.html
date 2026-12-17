@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Electrical PM Meter Monitoring — PT. Samudera Mulia Abadi (Site Bakan)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js untuk grafik interaktif 24 jam -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Font Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0f14;
+      color: #e2e8f0;
+      min-height: 100vh;
+      overflow-x: hidden;
+      /* Background SCADA / Control Room industrial (halus & tidak mencolok) */
+      background-image:
+        radial-gradient(circle at 18% 0%, rgba(16, 185, 129, 0.06), transparent 40%),
+        radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.05), transparent 42%),
+        radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 24px 24px;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .scada-panel {
+      background: linear-gradient(180deg, rgba(19, 26, 35, 0.94) 0%, rgba(13, 18, 26, 0.96) 100%);
+      border: 1px solid rgba(51, 65, 85, 0.72);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(8px);
+    }
+
+    .scada-card {
+      background: linear-gradient(180deg, rgba(20, 27, 37, 0.92) 0%, rgba(14, 19, 27, 0.96) 100%);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .scada-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(56, 189, 248, 0.55);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .scada-card.offline {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: linear-gradient(180deg, rgba(38, 17, 20, 0.88) 0%, rgba(20, 13, 15, 0.96) 100%);
+    }
+
+    /* Indikator titik status online/offline */
+    .pulse-dot {
+      position: relative;
+      display: inline-flex;
+      width: 9px;
+      height: 9px;
+      border-radius: 9999px;
+    }
+    .pulse-dot.online { background-color: #10b981; }
+    .pulse-dot.online::after {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(16, 185, 129, 0.55);
+      animation: pingRing 2s ease-out infinite;
+    }
+    .pulse-dot.offline { background-color: #ef4444; }
+    @keyframes pingRing {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+
+    /* Custom scrollbar halus */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="p-3 sm:p-5 lg:p-6">
+
+  <!-- Toast Notifikasi (Pengganti alert) -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-[100] hidden max-w-sm rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 text-sm text-slate-100 shadow-2xl"></div>
+
+  <div class="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
+
+    <!-- ==================== HEADER UTAMA ==================== -->
+    <header class="scada-panel rounded-2xl p-4 sm:p-5">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <!-- Brand & Judul -->
+        <div class="flex items-start gap-3 sm:gap-4">
+          <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-400">
+            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base sm:text-xl font-extrabold tracking-tight text-slate-100">
+                ELECTRICAL PM METER MONITORING
+              </h1>
+              <span id="dataModeBadge" class="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                MODE SIMULASI / DEMO
+              </span>
+            </div>
+            <p class="mt-0.5 text-xs sm:text-sm text-slate-400">
+              PT. Samudera Mulia Abadi &bull; Site Bakan &bull; Dept. Mine Technical &mdash; Electrical Section
+            </p>
+          </div>
+        </div>
+
+        <!-- Jam WITA Real-Time + Status Tarif Aktif -->
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/75 px-3.5 py-2">
+            <svg class="h-4 w-4 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div class="leading-tight">
+              <div id="liveDate" class="text-[10px] font-medium text-slate-400">-</div>
+              <div class="flex items-center gap-2">
+                <span id="liveClock" class="font-mono-tech text-sm sm:text-base font-bold text-slate-100">--:--:-- WITA</span>
+                <span class="text-slate-600">|</span>
+                <span id="liveTariffBadge" class="rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                  LWBP (PAGI)
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Strip Periode Billing Cut-Off Tanggal 29 -> 29 & Tombol Aksi -->
+      <div class="mt-4 flex flex-col gap-3 border-t border-slate-800 pt-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 font-semibold text-sky-300">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            Periode Billing (Cut-Off 29 &rarr; 29):
+            <strong id="billingPeriodText" class="font-mono-tech text-white ml-0.5">-</strong>
+          </span>
+          <span id="billingCountdownText" class="rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5 text-slate-300 font-medium">
+            -
+          </span>
+          <span id="summaryOnlineBadge" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-emerald-300">
+            7/7 Online
+          </span>
+        </div>
+
+        <!-- Bar Tombol Aksi Utama -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="simulateDisconnect()" class="rounded-xl border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition">
+            Simulasi Putus Koneksi
+          </button>
+          <button onclick="syncMissingData()" id="syncBtn" class="rounded-xl border border-amber-500/50 bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/30 transition">
+            SYNC DATA HILANG (MEMORI PM)
+          </button>
+          <button onclick="exportAllBillingCSV()" class="rounded-xl border border-emerald-500/50 bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm">
+            REKAP BILLING (29 &rarr; 29) CSV
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== RINGKASAN KPI ATAS ==================== -->
+    <section class="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div class="scada-panel rounded-2xl p-3.5 sm:p-4">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Status &amp; Beban Aktif</div>
+        <div id="kpiOnlineSummary" class="font-mono-tech mt-1 text-xl sm:text-2xl font-extrabold text-sky-300">7/7 Online</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Pembacaan kWh dipisah per lokasi</div>
+      </div>
+      <div class="scada-panel rounded-2xl p-3.5 sm:p-4">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 mb-2">LWBP Pagi (07:00&ndash;18:00)</div>
+        <div id="kpiLWBP_Pagi" class="space-y-1 text-[11px] font-mono-tech max-h-36 overflow-y-auto pr-1"></div>
+      </div>
+      <div class="scada-panel rounded-2xl p-3.5 sm:p-4">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-400 mb-2">WBP Critical (18:00&ndash;22:00)</div>
+        <div id="kpiWBP" class="space-y-1 text-[11px] font-mono-tech max-h-36 overflow-y-auto pr-1"></div>
+      </div>
+      <div class="scada-panel rounded-2xl p-3.5 sm:p-4">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-indigo-400 mb-2">LWBP Malam (22:00&ndash;07:00)</div>
+        <div id="kpiLWBP_Malam" class="space-y-1 text-[11px] font-mono-tech max-h-36 overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- ==================== GRID 7 KARTU PM METER ==================== -->
+    <section>
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-300">
+          Daftar Lokasi PM Meter (Klik kartu untuk grafik 24 jam &amp; log per 1 jam)
+        </h2>
+        <span class="text-[11px] text-slate-500">Update tiap 3 detik</span>
+      </div>
+      <div id="metersGrid" class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <!-- Kartu PM Meter dirender otomatis oleh JavaScript -->
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="pt-2 pb-4 text-center text-[11px] text-slate-500">
+      PT. Samudera Mulia Abadi &bull; Site Bakan &bull; Electrical PM Meter Control System &bull;
+      Hubungkan ke Local Collector (Node.js Modbus TCP) untuk data real-time IP lokal <span class="font-mono-tech">10.10.x.x / 10.102.x.x</span>.
+    </footer>
+  </div>
+
+  <!-- ==================== MODAL DETAIL PM METER ==================== -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm">
+    <div class="scada-panel flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl overflow-hidden">
+      <!-- Header Modal -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-6">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="modalTitle" class="text-base sm:text-lg font-extrabold text-white">-</h3>
+            <span id="modalMvBadge" class="hidden rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">MV / kV</span>
+          </div>
+          <p id="modalSubtitle" class="font-mono-tech text-xs text-slate-400 mt-0.5">-</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="exportSingleMeterCSV()" class="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 transition">
+            EXPORT CSV / EXCEL
+          </button>
+          <button onclick="closeModal()" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition">
+            Tutup &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Konten Scrollable -->
+      <div class="overflow-y-auto p-4 sm:p-6 space-y-5">
+        <!-- Grafik 24 Jam -->
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">Grafik Pemakaian kWh Per 1 Jam (24 Jam Terakhir)</h4>
+            <div class="flex flex-wrap items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1.5 text-emerald-300"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></span>LWBP Pagi (07&ndash;18)</span>
+              <span class="flex items-center gap-1.5 text-amber-300"><span class="h-2.5 w-2.5 rounded-sm bg-amber-500"></span>WBP Critical (18&ndash;22)</span>
+              <span class="flex items-center gap-1.5 text-indigo-300"><span class="h-2.5 w-2.5 rounded-sm bg-indigo-500"></span>LWBP Malam (22&ndash;07)</span>
+            </div>
+          </div>
+          <div class="h-56 sm:h-64 w-full">
+            <canvas id="hourlyChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Tabel Log Per 1 Jam Lengkap -->
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+          <div class="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Tabel Log Pembacaan Per 1 Jam (Siap Export Excel / Pembayaran Listrik)
+            </h4>
+            <span id="modalBillingInfo" class="text-[11px] text-sky-300 font-mono-tech">-</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[1050px] text-left text-xs">
+              <thead class="bg-slate-900/90 text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-3 py-2.5">Hari &amp; Tanggal</th>
+                  <th class="px-3 py-2.5">Jam (Per 1 Jam)</th>
+                  <th class="px-3 py-2.5">Kategori Tarif</th>
+                  <th id="thVolt1P" class="px-3 py-2.5 text-right">Volt 1P</th>
+                  <th id="thVolt3P" class="px-3 py-2.5 text-right">Volt 3P</th>
+                  <th class="px-3 py-2.5 text-right">Amp (A)</th>
+                  <th class="px-3 py-2.5 text-right">kW</th>
+                  <th class="px-3 py-2.5 text-right">kVA</th>
+                  <th class="px-3 py-2.5 text-right">kVAR</th>
+                  <th class="px-3 py-2.5 text-right">PF</th>
+                  <th class="px-3 py-2.5 text-right">Hz</th>
+                  <th class="px-3 py-2.5 text-right">THD %</th>
+                  <th class="px-3 py-2.5 text-right">kWh Awal</th>
+                  <th class="px-3 py-2.5 text-right">kWh Akhir</th>
+                  <th class="px-3 py-2.5 text-right">Pakai (kWh)</th>
+                  <th class="px-3 py-2.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="modalHourlyTable" class="divide-y divide-slate-800/70 font-mono-tech text-[11px]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT APLIKASI ==================== -->
+  <script>
+    // 1. Data awal 7 PM Meter (PT. Samudera Mulia Abadi - Site Bakan)
+    const INITIAL_METERS = [
+      { id: "indrapura", name: "Indrapura", ip: "10.10.225.8", isMV: false, baseV1: 221.4, baseV3: 383.5, baseAmp: 112.5, baseKW: 68.2, basePF: 0.91, baseHz: 50.01, baseTHD: 3.2, totalKwh: 148920.5, lwbpPagi: 612.4, wbp: 274.8, lwbpMalam: 401.2 },
+      { id: "anjani", name: "Anjani", ip: "10.10.225.13", isMV: false, baseV1: 220.2, baseV3: 381.4, baseAmp: 94.8, baseKW: 56.4, basePF: 0.90, baseHz: 50.00, baseTHD: 3.6, totalKwh: 121450.0, lwbpPagi: 504.1, wbp: 226.5, lwbpMalam: 328.9 },
+      { id: "ambang", name: "Ambang", ip: "10.10.225.11", isMV: false, baseV1: 222.0, baseV3: 384.5, baseAmp: 128.4, baseKW: 79.1, basePF: 0.92, baseHz: 49.99, baseTHD: 2.9, totalKwh: 169310.8, lwbpPagi: 718.6, wbp: 312.0, lwbpMalam: 455.4 },
+      { id: "mess_kantin", name: "Mess & Kantin SMA", ip: "10.10.207.12", isMV: false, baseV1: 219.5, baseV3: 380.2, baseAmp: 64.2, baseKW: 36.8, basePF: 0.87, baseHz: 50.02, baseTHD: 4.1, totalKwh: 89240.3, lwbpPagi: 318.2, wbp: 185.7, lwbpMalam: 264.5 },
+      { id: "workshop", name: "Workshop", ip: "10.10.108.10", isMV: false, baseV1: 220.8, baseV3: 382.4, baseAmp: 152.0, baseKW: 90.5, basePF: 0.89, baseHz: 49.98, baseTHD: 4.4, totalKwh: 204870.2, lwbpPagi: 882.0, wbp: 342.4, lwbpMalam: 412.6 },
+      { id: "pit_office", name: "Pit Office", ip: "10.10.213.6", isMV: false, baseV1: 221.1, baseV3: 383.0, baseAmp: 48.6, baseKW: 28.4, basePF: 0.88, baseHz: 50.01, baseTHD: 3.5, totalKwh: 64320.9, lwbpPagi: 274.5, wbp: 118.2, lwbpMalam: 162.8 },
+      { id: "charging_mv", name: "Charging Station MV Switchgear", ip: "10.102.82.204", isMV: true, baseV1: 11547.0, baseV3: 20000.0, baseAmp: 14.2, baseKW: 452.0, basePF: 0.94, baseHz: 50.00, baseTHD: 2.1, totalKwh: 942180.0, lwbpPagi: 4120.5, wbp: 1845.0, lwbpMalam: 2610.3 }
+    ];
+
+    let meters = INITIAL_METERS.map(m => ({
+      ...m,
+      status: "ONLINE",
+      volt1p: m.baseV1,
+      volt3p: m.baseV3,
+      amp: m.baseAmp,
+      kw: m.baseKW,
+      pf: m.basePF,
+      hz: m.baseHz,
+      thd: m.baseTHD,
+      kva: Number((m.baseKW / m.basePF).toFixed(1)),
+      kvar: Number(Math.sqrt(Math.max(0, Math.pow(m.baseKW / m.basePF, 2) - Math.pow(m.baseKW, 2))).toFixed(1)),
+      ratio: 1,
+      lostHours: 0,
+      hourlyLogs: []
+    }));
+
+    let selectedMeterId = null;
+    let hourlyChartInstance = null;
+
+    // 2. Utilitas Waktu WITA (UTC+8) & Periode Tarif
+    function getWitaDate() {
+      const now = new Date();
+      const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+      return new Date(utc + 8 * 3600000);
+    }
+
+    function getTariffPeriod(hour) {
+      if (hour >= 7 && hour < 18) {
+        return { key: "LWBP_PAGI", label: "LWBP (PAGI)", badgeClass: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40", barColor: "#10b981" };
+      }
+      if (hour >= 18 && hour < 22) {
+        return { key: "WBP", label: "WBP (CRITICAL)", badgeClass: "bg-amber-500/20 text-amber-300 border border-amber-500/40", barColor: "#f59e0b" };
+      }
+      return { key: "LWBP_MALAM", label: "LWBP (MALAM)", badgeClass: "bg-indigo-500/20 text-indigo-300 border border-indigo-500/40", barColor: "#6366f1" };
+    }
+
+    function getBillingCycle(dateObj) {
+      const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      const y = dateObj.getFullYear();
+      const m = dateObj.getMonth();
+      const d = dateObj.getDate();
+
+      let startDate, endDate;
+      if (d >= 29) {
+        startDate = new Date(y, m, 29);
+        endDate = new Date(y, m + 1, 29);
+      } else {
+        startDate = new Date(y, m - 1, 29);
+        endDate = new Date(y, m, 29);
+      }
+
+      const diffMs = endDate - new Date(y, m, d);
+      const daysLeft = Math.max(0, Math.ceil(diffMs / 86400000));
+
+      return {
+        label: `29 ${months[startDate.getMonth()]} ${startDate.getFullYear()} – 29 ${months[endDate.getMonth()]} ${endDate.getFullYear()}`,
+        daysLeft
+      };
+    }
+
+    // 3. Generator Log Per 1 Jam (24 Jam)
+    function generateInitialLogs() {
+      const now = getWitaDate();
+      const daysIndo = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+      meters.forEach(m => {
+        m.hourlyLogs = [];
+        let cursorKwh = m.totalKwh - m.baseKW * 22;
+
+        for (let i = 23; i >= 0; i--) {
+          const t = new Date(now.getTime() - i * 3600000);
+          const h = t.getHours();
+          const hNext = (h + 1) % 24;
+          const tariff = getTariffPeriod(h);
+          const loadFactor = tariff.key === "WBP" ? 1.12 : tariff.key === "LWBP_PAGI" ? 0.96 : 0.78;
+          const jitter = 0.94 + Math.random() * 0.12;
+
+          const kw = Number((m.baseKW * loadFactor * jitter).toFixed(1));
+          const pf = Number(Math.min(0.99, Math.max(0.80, m.basePF + (Math.random() - 0.5) * 0.03)).toFixed(2));
+          const kva = Number((kw / pf).toFixed(1));
+          const kvar = Number(Math.sqrt(Math.max(0, kva * kva - kw * kw)).toFixed(1));
+          const hz = Number((50 + (Math.random() - 0.5) * 0.06).toFixed(2));
+          const thd = Number((m.baseTHD + (Math.random() - 0.5) * 0.5).toFixed(1));
+          const volt1p = Number((m.baseV1 * (0.99 + Math.random() * 0.02)).toFixed(m.isMV ? 0 : 1));
+          const volt3p = Number((m.baseV3 * (0.99 + Math.random() * 0.02)).toFixed(m.isMV ? 0 : 1));
+          const amp = Number((m.baseAmp * loadFactor * jitter).toFixed(1));
+
+          const startKwh = Number(cursorKwh.toFixed(1));
+          const endKwh = Number((startKwh + kw).toFixed(1));
+          cursorKwh = endKwh;
+
+          m.hourlyLogs.push({
+            dayDate: `${daysIndo[t.getDay()]}, ${String(t.getDate()).padStart(2, "0")}/${String(t.getMonth() + 1).padStart(2, "0")}/${t.getFullYear()}`,
+            hourRange: `${String(h).padStart(2, "0")}:00 - ${String(hNext).padStart(2, "0")}:00`,
+            hour: h,
+            tariff: tariff.label,
+            tariffKey: tariff.key,
+            barColor: tariff.barColor,
+            volt1p,
+            volt3p,
+            amp,
+            kw,
+            kva,
+            kvar,
+            pf,
+            hz,
+            thd,
+            startKwh,
+            endKwh,
+            usageKwh: kw,
+            status: "Normal"
+          });
+        }
+        m.totalKwh = Number(cursorKwh.toFixed(1));
+      });
+    }
+
+    // 4. Toast Notifikasi
+    let toastTimer = null;
+    function showToast(msg, type = "info") {
+      const box = document.getElementById("toastBox");
+      const colors = {
+        info: "border-sky-500/50 text-sky-100",
+        success: "border-emerald-500/50 text-emerald-100",
+        warning: "border-amber-500/50 text-amber-100",
+        error: "border-rose-500/50 text-rose-100"
+      };
+      box.className = `fixed bottom-5 right-5 z-[100] max-w-sm rounded-xl border bg-slate-900/95 px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl ${colors[type] || colors.info}`;
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add("hidden"), 4000);
+    }
+
+    // 5. Update Jam WITA & Periode Billing
+    function updateClock() {
+      const now = getWitaDate();
+      const daysIndo = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+      const monthsIndo = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+      const dateStr = `${daysIndo[now.getDay()]}, ${now.getDate()} ${monthsIndo[now.getMonth()]} ${now.getFullYear()}`;
+      const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")} WITA`;
+      const tariff = getTariffPeriod(now.getHours());
+      const billing = getBillingCycle(now);
+
+      document.getElementById("liveDate").textContent = dateStr;
+      document.getElementById("liveClock").textContent = timeStr;
+      const badge = document.getElementById("liveTariffBadge");
+      badge.textContent = tariff.label;
+      badge.className = `rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${tariff.badgeClass}`;
+
+      document.getElementById("billingPeriodText").textContent = billing.label;
+      document.getElementById("billingCountdownText").textContent =
+        billing.daysLeft === 0 ? "Hari ini jadwal Cut-Off Tgl 29!" : `${billing.daysLeft} hari menuju Cut-Off Tgl 29`;
+    }
+
+    // 6. Render Grid 7 Kartu PM Meter & KPI
+    function renderMeters() {
+      const grid = document.getElementById("metersGrid");
+      let onlineCount = 0;
+
+      grid.innerHTML = meters.map(m => {
+        const isOnline = m.status === "ONLINE";
+        if (isOnline) {
+          onlineCount++;
+        }
+
+        const isMV = Boolean(m.isMV);
+        const v1Display = isMV ? `${(m.volt1p / 1000).toFixed(2)} kV` : `${m.volt1p.toFixed(1)} V`;
+        const v3Display = isMV ? `${(m.volt3p / 1000).toFixed(2)} kV` : `${m.volt3p.toFixed(1)} V`;
+        const v1Label = isMV ? "Volt 1P (kV)" : "Volt 1P (L-N)";
+        const v3Label = isMV ? "Volt 3P (kV)" : "Volt 3P (L-L)";
+        const mvBadge = isMV
+          ? `<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 align-middle">MV / kV</span>`
+          : "";
+
+        const pfColor = m.pf >= 0.9 ? "text-emerald-300" : m.pf >= 0.85 ? "text-amber-300" : "text-rose-300";
+        const thdColor = m.thd <= 5 ? "text-emerald-300" : "text-rose-300";
+
+        return `
+          <article onclick="openDetailModal('${m.id}')" class="scada-card ${isOnline ? "" : "offline"} cursor-pointer rounded-2xl p-4 flex flex-col justify-between gap-3">
+            <!-- Header Kartu -->
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-sm sm:text-base font-bold text-slate-100 leading-tight">${m.name}${mvBadge}</div>
+                <div class="font-mono-tech mt-0.5 text-[11px] text-slate-400">${m.ip} &bull; Modbus TCP :502</div>
+              </div>
+              <div class="flex items-center gap-1.5 rounded-full border ${isOnline ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-rose-500/50 bg-rose-500/15 text-rose-300"} px-2.5 py-1 text-[10px] font-bold uppercase shrink-0">
+                <span class="pulse-dot ${isOnline ? "online" : "offline"}"></span>
+                ${isOnline ? "ONLINE" : "OFFLINE"}
+              </div>
+            </div>
+
+            ${!isOnline ? `<div class="rounded-lg border border-rose-500/40 bg-rose-950/60 px-2.5 py-1.5 text-[11px] text-rose-200 font-medium">Koneksi terputus (${m.lostHours} jam log tertahan di memori PM). Klik Sync Data Hilang.</div>` : ""}
+
+            <!-- Parameter Utama: Volt 1P, Volt 3P, Ampere, kW -->
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                <div class="text-[10px] text-slate-400 uppercase font-semibold">${v1Label}</div>
+                <div class="font-mono-tech text-xs sm:text-sm font-bold text-slate-100 mt-0.5">${isOnline ? v1Display : "--"}</div>
+              </div>
+              <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                <div class="text-[10px] text-slate-400 uppercase font-semibold">${v3Label}</div>
+                <div class="font-mono-tech text-xs sm:text-sm font-bold text-slate-100 mt-0.5">${isOnline ? v3Display : "--"}</div>
+              </div>
+              <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                <div class="text-[10px] text-slate-400 uppercase font-semibold">Ampere</div>
+                <div class="font-mono-tech text-xs sm:text-sm font-bold text-slate-100 mt-0.5">${isOnline ? m.amp.toFixed(1) + " A" : "--"}</div>
+              </div>
+              <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                <div class="text-[10px] text-slate-400 uppercase font-semibold">Daya (kW)</div>
+                <div class="font-mono-tech text-xs sm:text-sm font-bold text-sky-300 mt-0.5">${isOnline ? m.kw.toFixed(1) + " kW" : "--"}</div>
+              </div>
+            </div>
+
+            <!-- Parameter Kualitas Daya: kVA, kVAR, PF, Hz, THD -->
+            <div class="grid grid-cols-5 gap-1.5 text-center">
+              <div class="rounded-lg bg-slate-950/60 border border-slate-800/80 py-1.5 px-1">
+                <div class="text-[9px] text-slate-400 font-semibold">kVA</div>
+                <div class="font-mono-tech text-[11px] font-bold text-slate-200">${isOnline ? m.kva.toFixed(1) : "--"}</div>
+              </div>
+              <div class="rounded-lg bg-slate-950/60 border border-slate-800/80 py-1.5 px-1">
+                <div class="text-[9px] text-slate-400 font-semibold">kVAR</div>
+                <div class="font-mono-tech text-[11px] font-bold text-slate-200">${isOnline ? m.kvar.toFixed(1) : "--"}</div>
+              </div>
+              <div class="rounded-lg bg-slate-950/60 border border-slate-800/80 py-1.5 px-1">
+                <div class="text-[9px] text-slate-400 font-semibold">PF</div>
+                <div class="font-mono-tech text-[11px] font-bold ${pfColor}">${isOnline ? m.pf.toFixed(2) : "--"}</div>
+              </div>
+              <div class="rounded-lg bg-slate-950/60 border border-slate-800/80 py-1.5 px-1">
+                <div class="text-[9px] text-slate-400 font-semibold">Freq</div>
+                <div class="font-mono-tech text-[11px] font-bold text-slate-200">${isOnline ? m.hz.toFixed(2) : "--"}</div>
+              </div>
+              <div class="rounded-lg bg-slate-950/60 border border-slate-800/80 py-1.5 px-1">
+                <div class="text-[9px] text-slate-400 font-semibold">THD%</div>
+                <div class="font-mono-tech text-[11px] font-bold ${thdColor}">${isOnline ? m.thd.toFixed(1) : "--"}</div>
+              </div>
+            </div>
+
+            <!-- Rincian kWh (LWBP Pagi / WBP / LWBP Malam / Total) -->
+            <div class="border-t border-slate-800/90 pt-2.5 space-y-1.5">
+              <div class="grid grid-cols-3 gap-1.5 text-[10px]">
+                <div class="rounded-md bg-emerald-500/10 border border-emerald-500/25 px-2 py-1">
+                  <div class="text-emerald-400 font-semibold">LWBP Pagi</div>
+                  <div class="font-mono-tech font-bold text-emerald-200">${m.lwbpPagi.toFixed(1)} kWh</div>
+                </div>
+                <div class="rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-1">
+                  <div class="text-amber-400 font-semibold">WBP</div>
+                  <div class="font-mono-tech font-bold text-amber-200">${m.wbp.toFixed(1)} kWh</div>
+                </div>
+                <div class="rounded-md bg-indigo-500/10 border border-indigo-500/25 px-2 py-1">
+                  <div class="text-indigo-400 font-semibold">LWBP Malam</div>
+                  <div class="font-mono-tech font-bold text-indigo-200">${m.lwbpMalam.toFixed(1)} kWh</div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between px-0.5 text-[11px]">
+                <span class="text-slate-400">Stand Total kWh</span>
+                <span class="font-mono-tech font-bold text-white">${m.totalKwh.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      document.getElementById("kpiOnlineSummary").textContent = `${onlineCount}/${meters.length} Online`;
+
+      document.getElementById("kpiLWBP_Pagi").innerHTML = meters.map(m => `
+        <div class="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-0.5 last:border-b-0">
+          <span class="text-slate-300 truncate">${m.name}</span>
+          <span class="font-bold text-emerald-300 whitespace-nowrap">${m.lwbpPagi.toFixed(1)} kWh</span>
+        </div>
+      `).join("");
+
+      document.getElementById("kpiWBP").innerHTML = meters.map(m => `
+        <div class="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-0.5 last:border-b-0">
+          <span class="text-slate-300 truncate">${m.name}</span>
+          <span class="font-bold text-amber-300 whitespace-nowrap">${m.wbp.toFixed(1)} kWh</span>
+        </div>
+      `).join("");
+
+      document.getElementById("kpiLWBP_Malam").innerHTML = meters.map(m => `
+        <div class="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-0.5 last:border-b-0">
+          <span class="text-slate-300 truncate">${m.name}</span>
+          <span class="font-bold text-indigo-300 whitespace-nowrap">${m.lwbpMalam.toFixed(1)} kWh</span>
+        </div>
+      `).join("");
+
+      document.getElementById("summaryOnlineBadge").textContent = `${onlineCount}/${meters.length} Online`;
+      document.getElementById("summaryOnlineBadge").className = onlineCount === meters.length
+        ? "rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-emerald-300"
+        : "rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 font-semibold text-rose-300";
+    }
+
+    // 7. Simulasi fluktuasi real-time setiap 3 detik
+    function tickData() {
+      meters.forEach(m => {
+        if (m.status !== "ONLINE") return;
+        const jitter = 0.985 + Math.random() * 0.03;
+        m.volt1p = Number((m.baseV1 * (0.996 + Math.random() * 0.008)).toFixed(m.isMV ? 0 : 1));
+        m.volt3p = Number((m.baseV3 * (0.996 + Math.random() * 0.008)).toFixed(m.isMV ? 0 : 1));
+        m.amp = Number((m.baseAmp * jitter).toFixed(1));
+        m.kw = Number((m.baseKW * jitter * m.ratio).toFixed(1));
+        m.pf = Number(Math.min(0.99, Math.max(0.80, m.basePF + (Math.random() - 0.5) * 0.015)).toFixed(2));
+        m.hz = Number((50 + (Math.random() - 0.5) * 0.04).toFixed(2));
+        m.thd = Number(Math.max(1.2, m.baseTHD + (Math.random() - 0.5) * 0.3).toFixed(1));
+        m.kva = Number((m.kw / m.pf).toFixed(1));
+        m.kvar = Number(Math.sqrt(Math.max(0, m.kva * m.kva - m.kw * m.kw)).toFixed(1));
+      });
+      renderMeters();
+    }
+
+    // 8. Simulasi Putus Koneksi & Sync Data Hilang dari Memori PM
+    function simulateDisconnect() {
+      const onlineMeters = meters.filter(m => m.status === "ONLINE");
+      if (onlineMeters.length === 0) {
+        showToast("Semua PM Meter sudah dalam kondisi OFFLINE.", "warning");
+        return;
+      }
+      const target = onlineMeters[Math.floor(Math.random() * onlineMeters.length)];
+      target.status = "OFFLINE";
+      target.lostHours = Math.floor(Math.random() * 3) + 1;
+      renderMeters();
+      showToast(`Simulasi: Koneksi ke ${target.name} (${target.ip}) terputus! ${target.lostHours} jam log tertahan di memori PM.`, "error");
+    }
+
+    function syncMissingData() {
+      const offlineMeters = meters.filter(m => m.status === "OFFLINE");
+      if (offlineMeters.length === 0) {
+        showToast("Semua 7 PM Meter ONLINE. Tidak ada data hilang yang perlu disinkronisasi.", "info");
+        return;
+      }
+
+      const btn = document.getElementById("syncBtn");
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "MENGAMBIL DATA MEMORI PM...";
+
+      setTimeout(() => {
+        let totalRecoveredHours = 0;
+        offlineMeters.forEach(m => {
+          const hours = m.lostHours || 1;
+          totalRecoveredHours += hours;
+          m.status = "ONLINE";
+          m.lostHours = 0;
+          // Tandai log terakhir sebagai Recovered
+          for (let i = Math.max(0, m.hourlyLogs.length - hours); i < m.hourlyLogs.length; i++) {
+            m.hourlyLogs[i].status = "Recovered";
+          }
+        });
+
+        btn.disabled = false;
+        btn.textContent = originalText;
+        renderMeters();
+        if (selectedMeterId) openDetailModal(selectedMeterId);
+        showToast(`Sinkronisasi selesai! ${totalRecoveredHours} jam log kWh berhasil dipulihkan dari memori internal PM Meter.`, "success");
+      }, 900);
+    }
+
+    // 9. Modal Detail PM Meter (Grafik 24 Jam & Tabel Log Per 1 Jam)
+    function openDetailModal(meterId) {
+      const m = meters.find(x => x.id === meterId);
+      if (!m) return;
+      selectedMeterId = meterId;
+
+      const isMV = Boolean(m.isMV);
+      document.getElementById("modalTitle").textContent = m.name;
+      document.getElementById("modalSubtitle").textContent = `${m.ip} • Modbus TCP :502 • Status: ${m.status}`;
+      document.getElementById("modalMvBadge").classList.toggle("hidden", !isMV);
+      document.getElementById("modalBillingInfo").textContent = `Periode: ${getBillingCycle(getWitaDate()).label}`;
+      document.getElementById("thVolt1P").textContent = isMV ? "Volt 1P (kV)" : "Volt 1P (V)";
+      document.getElementById("thVolt3P").textContent = isMV ? "Volt 3P (kV)" : "Volt 3P (V)";
+
+      const tbody = document.getElementById("modalHourlyTable");
+      tbody.innerHTML = m.hourlyLogs.map(r => {
+        const v1 = isMV ? `${(r.volt1p / 1000).toFixed(2)} kV` : `${r.volt1p.toFixed(1)} V`;
+        const v3 = isMV ? `${(r.volt3p / 1000).toFixed(2)} kV` : `${r.volt3p.toFixed(1)} V`;
+        const tariffColor = r.tariffKey === "LWBP_PAGI" ? "text-emerald-300" : r.tariffKey === "WBP" ? "text-amber-300" : "text-indigo-300";
+        const statusBadge = r.status === "Recovered"
+          ? `<span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-500/40">Recovered</span>`
+          : `<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">Normal</span>`;
+
+        return `
+          <tr class="hover:bg-slate-800/40">
+            <td class="px-3 py-2 text-slate-300 whitespace-nowrap">${r.dayDate}</td>
+            <td class="px-3 py-2 text-slate-200 whitespace-nowrap">${r.hourRange}</td>
+            <td class="px-3 py-2 font-bold ${tariffColor} whitespace-nowrap">${r.tariff}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${v1}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${v3}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${r.amp.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right font-bold text-sky-300">${r.kw.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right text-slate-300">${r.kva.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right text-slate-300">${r.kvar.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${r.pf.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${r.hz.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right text-slate-200">${r.thd.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right text-slate-400">${r.startKwh.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right text-slate-400">${r.endKwh.toFixed(1)}</td>
+            <td class="px-3 py-2 text-right font-bold text-white">${r.usageKwh.toFixed(1)}</td>
+            <td class="px-3 py-2 text-center">${statusBadge}</td>
+          </tr>
+        `;
+      }).join("");
+
+      const modal = document.getElementById("detailModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+
+      // Render Chart.js 24 jam
+      const ctx = document.getElementById("hourlyChart").getContext("2d");
+      if (hourlyChartInstance) hourlyChartInstance.destroy();
+      hourlyChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: m.hourlyLogs.map(r => r.hourRange.split(" - ")[0]),
+          datasets: [{
+            label: "Pemakaian (kWh)",
+            data: m.hourlyLogs.map(r => r.usageKwh),
+            backgroundColor: m.hourlyLogs.map(r => r.barColor),
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: (context) => m.hourlyLogs[context.dataIndex].tariff
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.3)" } },
+            y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.3)" } }
+          }
+        }
+      });
+    }
+
+    function closeModal() {
+      const modal = document.getElementById("detailModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+      selectedMeterId = null;
+    }
+
+    // 10. Export CSV / Excel (UTF-8 BOM, rapi di Microsoft Excel)
+    function downloadCSV(filename, csvContent) {
+      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportSingleMeterCSV() {
+      const m = meters.find(x => x.id === selectedMeterId);
+      if (!m) return;
+      const isMV = Boolean(m.isMV);
+      const billing = getBillingCycle(getWitaDate()).label;
+      const lines = [
+        `LAPORAN PEMBACAAN PM METER - PT. SAMUDERA MULIA ABADI (SITE BAKAN)`,
+        `Lokasi,${m.name},IP,${m.ip},Periode Billing,${billing}`,
+        ``,
+        `Hari & Tanggal,Jam,Kategori Tarif,Volt 1P (${isMV ? "kV" : "V"}),Volt 3P (${isMV ? "kV" : "V"}),Ampere (A),kW,kVA,kVAR,PF,Hz,THD (%),kWh Awal,kWh Akhir,Pemakaian (kWh),Status`
+      ];
+
+      let sumPagi = 0, sumWbp = 0, sumMalam = 0;
+      m.hourlyLogs.forEach(r => {
+        if (r.tariffKey === "LWBP_PAGI") sumPagi += r.usageKwh;
+        else if (r.tariffKey === "WBP") sumWbp += r.usageKwh;
+        else sumMalam += r.usageKwh;
+        const v1 = isMV ? (r.volt1p / 1000).toFixed(2) : r.volt1p.toFixed(1);
+        const v3 = isMV ? (r.volt3p / 1000).toFixed(2) : r.volt3p.toFixed(1);
+        lines.push(`"${r.dayDate}","${r.hourRange}","${r.tariff}",${v1},${v3},${r.amp.toFixed(1)},${r.kw.toFixed(1)},${r.kva.toFixed(1)},${r.kvar.toFixed(1)},${r.pf.toFixed(2)},${r.hz.toFixed(2)},${r.thd.toFixed(1)},${r.startKwh.toFixed(1)},${r.endKwh.toFixed(1)},${r.usageKwh.toFixed(1)},"${r.status}"`);
+      });
+
+      lines.push(``);
+      lines.push(`RINGKASAN TOTAL,,,LWBP Pagi (kWh),${sumPagi.toFixed(1)},WBP Critical (kWh),${sumWbp.toFixed(1)},LWBP Malam (kWh),${sumMalam.toFixed(1)},TOTAL (kWh),${(sumPagi + sumWbp + sumMalam).toFixed(1)}`);
+      downloadCSV(`PM_${m.id}_${billing.replace(/[^a-zA-Z0-9]/g, "_")}.csv`, lines.join("\n"));
+      showToast(`Export CSV ${m.name} berhasil diunduh!`, "success");
+    }
+
+    function exportAllBillingCSV() {
+      const billing = getBillingCycle(getWitaDate()).label;
+      const lines = [
+        `REKAP BILLING PEMBAYARAN LISTRIK (CUT-OFF 29 -> 29) - PT. SAMUDERA MULIA ABADI (SITE BAKAN)`,
+        `Periode Billing,${billing}`,
+        ``,
+        `Lokasi,IP Address,Status,Volt 1P,Volt 3P,Ampere (A),kW,kVA,kVAR,PF,Hz,THD (%),LWBP Pagi (kWh),WBP Critical (kWh),LWBP Malam (kWh),Total Harian (kWh),Stand Total kWh`
+      ];
+
+      let gPagi = 0, gWbp = 0, gMalam = 0;
+      meters.forEach(m => {
+        const isMV = Boolean(m.isMV);
+        const v1 = isMV ? `${(m.volt1p / 1000).toFixed(2)} kV` : `${m.volt1p.toFixed(1)} V`;
+        const v3 = isMV ? `${(m.volt3p / 1000).toFixed(2)} kV` : `${m.volt3p.toFixed(1)} V`;
+        const totH = m.lwbpPagi + m.wbp + m.lwbpMalam;
+        gPagi += m.lwbpPagi; gWbp += m.wbp; gMalam += m.lwbpMalam;
+        lines.push(`"${m.name}",${m.ip},${m.status},"${v1}","${v3}",${m.amp.toFixed(1)},${m.kw.toFixed(1)},${m.kva.toFixed(1)},${m.kvar.toFixed(1)},${m.pf.toFixed(2)},${m.hz.toFixed(2)},${m.thd.toFixed(1)},${m.lwbpPagi.toFixed(1)},${m.wbp.toFixed(1)},${m.lwbpMalam.toFixed(1)},${totH.toFixed(1)},${m.totalKwh.toFixed(1)}`);
+      });
+
+      lines.push(``);
+      lines.push(`GRAND TOTAL,,,,,,,,,,,,${gPagi.toFixed(1)},${gWbp.toFixed(1)},${gMalam.toFixed(1)},${(gPagi + gWbp + gMalam).toFixed(1)}`);
+      downloadCSV(`REKAP_BILLING_SMA_29_${billing.replace(/[^a-zA-Z0-9]/g, "_")}.csv`, lines.join("\n"));
+      showToast("Rekap Billing (29 → 29) CSV berhasil diunduh dan siap dibuka di Excel!", "success");
+    }
+
+    // 12. Inisialisasi Aplikasi
+    window.addEventListener("DOMContentLoaded", () => {
+      generateInitialLogs();
+      updateClock();
+      renderMeters();
+      setInterval(updateClock, 1000);
+      setInterval(tickData, 3000);
+    });
+  </script>
+</body>
+</html>
